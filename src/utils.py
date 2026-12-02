@@ -94,7 +94,7 @@ def fetch_metadata(streamer_url: str, max_attempts: int = 5) -> dict:
     Returns empty dict on total failure so callers can fall back to
     timestamp-based filenames.
     """
-    backoffs = [2 ** i for i in range(1, max_attempts + 1)]  # 2, 4, 8, 16, 32
+    backoffs = [2**i for i in range(1, max_attempts + 1)]  # 2, 4, 8, 16, 32
     last_error = None
 
     for attempt, delay in enumerate(backoffs, start=1):
@@ -122,7 +122,9 @@ def fetch_metadata(streamer_url: str, max_attempts: int = 5) -> dict:
             logger.debug(f"JSON decode error on attempt {attempt}: {e}")
 
     if last_error:
-        logger.error(f"Failed to fetch metadata after {max_attempts} attempts: {last_error}")
+        logger.error(
+            f"Failed to fetch metadata after {max_attempts} attempts: {last_error}"
+        )
     else:
         logger.error(f"No usable metadata after {max_attempts} attempts")
     return {}
