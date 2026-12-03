@@ -71,19 +71,12 @@ YouTube 的自动上传功能通过 [youtubeuploader](https://github.com/porjo/y
    ```
 
 ### Shorts 格式
-使用 ffmpeg 你可以将 mp4 转换为 Youtube shorts 格式（9:16 宽高比）：
-```bash
-ffmpeg -i input.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920" -c:a copy output.mp4
-```
 
-添加背景音乐：
-```bash
-ffmpeg -i input.mp4 -i music.mp3 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2[v];[1:a]volume=0.3[a1];[0:a][a1]amix=inputs=2[a]" -map "[v]" -map "[a]" -shortest output.mp4
-```
+启用 `shorts_format` 后，将为每个片段生成 Youtube Shorts（9:16 宽高比）。
 
 ## 转录
 
-音频转录使用 OpenAI 的 Whisper ASR 完成。此功能可以在 `config.ini` 中进行配置。
+音频转录使用 OpenAI 的 Whisper ASR 完成。使用 `faster-whisper` 引擎时，可以启用批量推理（batched inference），大幅提升 GPU 转录速度（需要 faster-whisper 1.1+）。
 
 ## 贡献
 
