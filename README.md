@@ -51,6 +51,10 @@ Use [autovod.ai](https://autovod.ai) for a free web version.
    autovod
    ```
 
+## Stream Sessions
+
+Each livestream is tracked as a session in `recordings/<streamer>/<stream_id>/`. If AutoVOD is stopped or crashes mid-stream, restarting it resumes the same session (`Resuming ongoing session ...`) and records a new `.ts` part next to the earlier ones. Once the stream ends, the parts are combined into one VOD (`...-merged.ts`) that is processed and uploaded as usual. Session state is kept in `session.json` in the same folder. Sessions are used for platforms that report a stream id (Twitch, Kick, YouTube); other platforms process each download on its own.
+
 ## Uploading
 
 Auto uploading for YouTube works with [youtubeuploader](https://github.com/porjo/youtubeuploader), but it requires additional setup and configuration.

@@ -13,6 +13,7 @@ from utils import (
     StreamPlatform,
 )
 from processor import processor
+from session import StreamSession
 
 
 class StreamMonitor(threading.Thread):
@@ -29,6 +30,7 @@ class StreamMonitor(threading.Thread):
         self.stream_source_url = None
         self.stream_platform: StreamPlatform | None = None
         self.current_process = None  # Store the running streamlink subprocess
+        self.session: StreamSession | None = None  # Open session for the live stream
         self._load_configuration()
 
     def _load_configuration(self) -> bool:
@@ -84,13 +86,18 @@ class StreamMonitor(threading.Thread):
 
         quality = self.config["streamlink"]["quality"]
         current_time = datetime.datetime.now().strftime(self.datetime_format)
-        stream_title = self.stream_metadata.get("title", "")
-        stream_id = self.stream_metadata.get("id", current_time)
+        # Path separators in a title would nest (or escape) the stream folder
+        stream_title = (
+            self.stream_metadata.get("title", "").replace("/", "-").replace("\\", "-")
+        )
+        stream_id = self.stream_metadata.get("id") or current_time
 
         output_path = f"recordings/{self.streamer_name}/{stream_id}/{stream_title}-{self.streamer_name}-{current_time}.ts"
 
         output_dir = os.path.dirname(output_path)
         os.makedirs(output_dir, exist_ok=True)
+        if self.session:
+            self.session.add_part(output_path)
 
         # For YouTube, use yt-dlp to get the direct stream URL first
         # This is a workaround for YouTube Live streams that stopped working with streamlink directly
@@ -136,6 +143,46 @@ class StreamMonitor(threading.Thread):
         finally:
             self.current_process = None
 
+    def _open_session(self) -> StreamSession | None:
+        """Resume or start the session for the live stream, if it has a stream id."""
+        stream_id = self.stream_metadata.get("id")
+        if not stream_id:
+            logger.debug(
+                f"No stream id for {self.streamer_name}; session tracking disabled"
+            )
+            return None
+
+        stream_id = str(stream_id)
+        for stale in StreamSession.open_sessions(self.streamer_name):
+            if stale.stream_id != stream_id:
+                self._close_session(stale)
+
+        session, resumed = StreamSession.resume_or_create(
+            self.streamer_name, stream_id, self.stream_metadata.get("title", "")
+        )
+        if resumed:
+            logger.info(
+                f"Resuming ongoing session {stream_id} for {self.streamer_name} "
+                f"({len(session.parts)} part(s) recorded)"
+            )
+        else:
+            logger.info(f"Started new session {stream_id} for {self.streamer_name}")
+        return session
+
+    def _close_session(self, session: StreamSession) -> None:
+        """Finalize an ended session and queue its VOD for processing."""
+        logger.info(
+            f"Session {session.stream_id} for {self.streamer_name} ended; "
+            f"finalizing {len(session.recorded_parts())} part(s)"
+        )
+        vod_path = session.finalize()
+        if vod_path:
+            processor.process(vod_path, self.streamer_name, self.config)
+        else:
+            logger.warning(
+                f"Session {session.stream_id} for {self.streamer_name} has no video to process"
+            )
+
     def run(self) -> None:
         if not self.config or not self.stream_source_url:
             logger.error(
@@ -152,6 +199,7 @@ class StreamMonitor(threading.Thread):
                     logger.success(f"{self.streamer_name} is live!")
 
                     self.stream_metadata: dict = fetch_metadata(self.stream_source_url)
+                    self.session = self._open_session()
                     download_success, video_path = self.download_video()
 
                     if download_success:
@@ -163,13 +211,21 @@ class StreamMonitor(threading.Thread):
                             f"Failed to download stream for {self.streamer_name}"
                         )
 
-                    # Process video
-                    if video_path:
+                    # Process video (a session is processed whole once the stream ends)
+                    if self.session:
+                        logger.info(
+                            f"Session {self.session.stream_id} for {self.streamer_name} "
+                            "stays open until the stream ends"
+                        )
+                    elif video_path:
                         processor.process(video_path, self.streamer_name, self.config)
                     else:
                         logger.error("Downloaded file path not found, cannot process")
 
                 else:
+                    for session in StreamSession.open_sessions(self.streamer_name):
+                        self._close_session(session)
+                    self.session = None
                     logger.info(
                         f"{self.streamer_name} is offline. Retrying in {self.retry_delay} seconds.."
                     )
