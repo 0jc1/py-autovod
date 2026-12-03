@@ -11,13 +11,19 @@ import json
 import os
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from enum import Enum
 from logger import logger
 from utils import run_command
 
 RECORDINGS_DIR = "recordings"
 SESSION_FILE = "session.json"
-STATUS_OPEN = "open"
-STATUS_CLOSED = "closed"
+
+
+class SessionStatus(str, Enum):
+    """Lifecycle of a session (a str, so session.json stores its value)."""
+
+    OPEN = "open"
+    CLOSED = "closed"
 
 
 def _now() -> str:
@@ -31,10 +37,14 @@ class StreamSession:
     streamer_name: str
     stream_id: str
     title: str = ""
-    status: str = STATUS_OPEN
+    status: SessionStatus = SessionStatus.OPEN
     started_at: str = field(default_factory=_now)
     parts: list[str] = field(default_factory=list)  # basenames, in recording order
     vod: str | None = None  # basename of the final VOD once closed
+
+    def __post_init__(self) -> None:
+        # Loaded from JSON as a plain string; an unknown value raises ValueError
+        self.status = SessionStatus(self.status)
 
     @property
     def directory(self) -> str:
@@ -46,7 +56,7 @@ class StreamSession:
 
     @property
     def is_open(self) -> bool:
-        return self.status == STATUS_OPEN
+        return self.status is SessionStatus.OPEN
 
     @classmethod
     def load(cls, streamer_name: str, stream_id: str) -> "StreamSession | None":
@@ -100,7 +110,7 @@ class StreamSession:
             vod = parts[0] if parts else None
 
         self.vod = os.path.basename(vod) if vod else None
-        self.status = STATUS_CLOSED
+        self.status = SessionStatus.CLOSED
         self.save()
 
         if vod and len(parts) > 1:

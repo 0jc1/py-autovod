@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import session as session_module
-from session import StreamSession, STATUS_CLOSED
+from session import SessionStatus, StreamSession
 
 
 @pytest.fixture(autouse=True)
@@ -51,6 +51,22 @@ class TestPersistence:
 
         assert StreamSession.load("streamer", "bad") is None
 
+    def test_status_is_stored_as_its_value(self):
+        StreamSession("streamer", "123").save()
+
+        with open("recordings/streamer/123/session.json") as handle:
+            assert json.load(handle)["status"] == "open"
+        assert StreamSession.load("streamer", "123").status is SessionStatus.OPEN
+
+    def test_unknown_status_is_invalid(self):
+        os.makedirs("recordings/streamer/123")
+        with open("recordings/streamer/123/session.json", "w") as handle:
+            json.dump(
+                {"streamer_name": "streamer", "stream_id": "123", "status": "x"}, handle
+            )
+
+        assert StreamSession.load("streamer", "123") is None
+
     def test_add_part_is_idempotent(self):
         session = StreamSession("streamer", "123")
         session.add_part("a.ts")
@@ -78,7 +94,7 @@ class TestResume:
 
     def test_closed_session_starts_new(self):
         old, _ = StreamSession.resume_or_create("streamer", "123")
-        old.status = STATUS_CLOSED
+        old.status = SessionStatus.CLOSED
         old.save()
 
         session, resumed = StreamSession.resume_or_create("streamer", "123")
@@ -90,7 +106,7 @@ class TestResume:
     def test_open_sessions_skips_closed_and_other_streamers(self):
         StreamSession.resume_or_create("streamer", "open1")
         closed, _ = StreamSession.resume_or_create("streamer", "closed1")
-        closed.status = STATUS_CLOSED
+        closed.status = SessionStatus.CLOSED
         closed.save()
         StreamSession.resume_or_create("other", "open2")
 
@@ -108,7 +124,7 @@ class TestFinalize:
         session, _ = StreamSession.resume_or_create("streamer", "123")
 
         assert session.finalize() is None
-        assert StreamSession.load("streamer", "123").status == STATUS_CLOSED
+        assert StreamSession.load("streamer", "123").status == SessionStatus.CLOSED
 
     def test_single_part_is_the_vod(self, monkeypatch):
         monkeypatch.setattr(session_module, "run_command", _fail_if_called)
@@ -118,7 +134,7 @@ class TestFinalize:
         assert session.finalize() == part
         assert os.path.isfile(part)
         saved = StreamSession.load("streamer", "123")
-        assert saved.status == STATUS_CLOSED
+        assert saved.status == SessionStatus.CLOSED
         assert saved.vod == "part1.ts"
 
     def test_empty_and_missing_parts_are_ignored(self, monkeypatch):
@@ -158,7 +174,7 @@ class TestFinalize:
             "session.json",
         ]
         saved = StreamSession.load("streamer", "123")
-        assert saved.status == STATUS_CLOSED
+        assert saved.status == SessionStatus.CLOSED
         assert saved.vod == "it's live-streamer-1-merged.ts"
 
     def test_merge_failure_keeps_parts(self, monkeypatch):
@@ -179,7 +195,7 @@ class TestFinalize:
             "session.json",
         ]
         saved = StreamSession.load("streamer", "123")
-        assert saved.status == STATUS_CLOSED
+        assert saved.status == SessionStatus.CLOSED
         assert saved.vod is None
 
     @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
