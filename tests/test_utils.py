@@ -63,9 +63,9 @@ class TestFetchMetadata:
         from utils import fetch_metadata
         import json
 
-        mock_run.return_value.stdout = json.dumps({
-            "metadata": {"title": "Live stream", "id": "123"}
-        })
+        mock_run.return_value.stdout = json.dumps(
+            {"metadata": {"title": "Live stream", "id": "123"}}
+        )
         mock_run.return_value.returncode = 0
 
         result = fetch_metadata("https://twitch.tv/test")
@@ -87,7 +87,9 @@ class TestFetchMetadata:
         mock_run.side_effect = [
             CalledProcessError(1, ["streamlink"]),
             CalledProcessError(1, ["streamlink"]),
-            subprocess.CompletedProcess(["streamlink"], 0, stdout=json.dumps({"metadata": {"title": "Finally"}})),
+            subprocess.CompletedProcess(
+                ["streamlink"], 0, stdout=json.dumps({"metadata": {"title": "Finally"}})
+            ),
         ]
 
         result = fetch_metadata("https://kick.com/test", max_attempts=5)
