@@ -21,9 +21,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     streamlink \
 && rm -rf /var/lib/apt/lists/*
 
-# Install python dependencies
-COPY ./requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt 
+# Install python dependencies from pyproject.toml. Only that file is copied
+# here, so this (large) layer is rebuilt when dependencies change, not on
+# every source edit.
+COPY pyproject.toml /app/pyproject.toml
+RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('/app/pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/requirements.txt \
+    && pip install --no-cache-dir -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
 
 # CD into app
 WORKDIR /app

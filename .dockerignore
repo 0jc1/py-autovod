@@ -1,0 +1,48 @@
+# Version control and CI
+.git
+.gitignore
+.github
+
+# Docker files themselves
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Secrets: supply at runtime via env_file / -e, never bake into the image
+.env
+.env.*
+!.env.example
+
+# Python virtualenvs and build artifacts
+.venv
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test, lint and tooling caches
+tests/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Recordings, media and logs produced at runtime
+recordings/
+*.ts
+*.mkv
+*.mp4
+*.wav
+*.mp3
+*.log
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+.claude/
