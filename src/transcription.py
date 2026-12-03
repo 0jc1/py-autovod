@@ -185,8 +185,74 @@ def combine_segments(segments):
     }
 
 
-def transcribe_with_features(model, audio_path, device: str, min_duration=MIN_DURATION):
-    """Get transcription with timestamps and audio features"""
+_SENTENCE_ENDINGS = (".", "!", "?", "…")
+
+
+def _ends_sentence(text):
+    """True if ``text`` ends on a sentence boundary.
+
+    Trailing closing quotes/brackets are ignored, so e.g. ``'... done!"'``
+    still counts as a sentence end.
+    """
+    return text.rstrip().rstrip("\"'”’)]}").endswith(_SENTENCE_ENDINGS)
+
+
+def group_segments(segments, min_duration, max_duration=None):
+    """Group enhanced segments into clips spanning a target duration window.
+
+    Whisper segments average ~5 s, so cutting the moment ``min_duration`` is
+    reached makes every clip land at almost exactly the minimum. Instead,
+    once the running clip reaches ``min_duration`` it is only cut at the
+    next sentence boundary, unless it grows to ``max_duration`` first
+    (``max_duration`` defaults to ``2 * min_duration``). The leftover tail
+    below ``min_duration`` is still emitted, as before.
+
+    Passing ``max_duration == min_duration`` reproduces the old behaviour
+    exactly: a clip is cut as soon as it reaches the minimum.
+    """
+    if max_duration is None:
+        max_duration = 2 * min_duration
+    if max_duration < min_duration:
+        raise ValueError(
+            f"max_duration ({max_duration}) must be >= min_duration ({min_duration})"
+        )
+
+    grouped_segments = []
+    current_segments = []
+
+    for segment in segments:
+        current_segments.append(segment)
+        current_duration = current_segments[-1]["end"] - current_segments[0]["start"]
+
+        if current_duration < min_duration:
+            continue
+        # Cut at the first sentence boundary past the minimum, or at the
+        # hard cap when the speaker runs on without one.
+        if current_duration >= max_duration or _ends_sentence(segment["text"]):
+            combined_segment = combine_segments(current_segments)
+            if combined_segment:
+                grouped_segments.append(combined_segment)
+            current_segments = []
+
+    if current_segments:
+        combined_segment = combine_segments(current_segments)
+        if combined_segment:
+            grouped_segments.append(combined_segment)
+
+    return grouped_segments
+
+
+def transcribe_with_features(
+    model, audio_path, device: str, min_duration=MIN_DURATION, max_duration=None
+):
+    """Get transcription with timestamps and audio features.
+
+    Raw Whisper segments are grouped into clips by :func:`group_segments`:
+    each clip spans roughly ``min_duration`` to ``max_duration`` (default
+    ``2 * min_duration``) and is cut at a sentence boundary where possible.
+    Pass ``max_duration=min_duration`` for the previous behaviour of
+    cutting every clip as soon as it reaches ``min_duration``.
+    """
     logger.info("Generating enhanced transcription...")
     enhanced_segments = []
 
@@ -214,9 +280,6 @@ def transcribe_with_features(model, audio_path, device: str, min_duration=MIN_DU
             torch.cuda.init()
         result = model.transcribe(str(audio_path), language=language, fp16=fp16)
 
-    current_segments = []
-    current_duration = 0.0
-
     for segment in result["segments"]:
         # Handle both faster-whisper (object attributes) and whisper (dict access)
         start = segment.start if hasattr(segment, "start") else segment["start"]
@@ -225,34 +288,20 @@ def transcribe_with_features(model, audio_path, device: str, min_duration=MIN_DU
 
         audio_features = extract_audio_features(audio, start, end)
 
-        enhanced_segment = {
-            "start": start,
-            "end": end,
-            "text": text,
-            "audio_features": audio_features,
-        }
+        enhanced_segments.append(
+            {"start": start, "end": end, "text": text, "audio_features": audio_features}
+        )
 
-        current_segments.append(enhanced_segment)
-        current_duration = current_segments[-1]["end"] - current_segments[0]["start"]
-
-        if current_duration >= min_duration:
-            combined_segment = combine_segments(current_segments)
-            if combined_segment:
-                enhanced_segments.append(combined_segment)
-            current_segments = []
-            current_duration = 0.0
-
-    if current_segments:
-        combined_segment = combine_segments(current_segments)
-        if combined_segment:
-            enhanced_segments.append(combined_segment)
+    grouped_segments = group_segments(
+        enhanced_segments, min_duration, max_duration=max_duration
+    )
 
     transcribe_end = time.time()
     logger.info(
         f"Enhanced transcription processing took: {format_time(transcribe_end - transcribe_start)}"
     )
 
-    return enhanced_segments
+    return grouped_segments
 
 
 def build_faster_whisper_model(device: str):
