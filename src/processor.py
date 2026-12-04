@@ -1,14 +1,19 @@
 import queue
 import threading
 import os
+import time
 from logger import logger
 from settings import config, CLIPCEPTION_ENABLED
 from utils import run_command
 from uploader import uploader
 
-# clipception
-from transcription import process_video
-from gen_clip import generate_clips, process_clips
+# clipception: PyTorch, Whisper and the OpenAI SDK load here, which can take a while
+logger.info("Loading clipception modules (PyTorch, Whisper, OpenAI)...")
+_load_start = time.perf_counter()
+from transcription import process_video  # noqa: E402
+from gen_clip import generate_clips, process_clips  # noqa: E402
+
+logger.info(f"Clipception modules loaded in {time.perf_counter() - _load_start:.1f}s")
 
 
 class Processor:
